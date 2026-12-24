@@ -59,7 +59,7 @@ export interface ScheduledThread {
   reviewerNote?: string;
   autoPlug: AutoPlugConfig;
   evergreen: EvergreenConfig;
-  publishMode?: 'live' | 'sandbox';
+  publishMode?: 'live' | 'bridge' | 'sandbox';
   remotePostId?: string;
   metrics?: {
     views: number;
@@ -89,16 +89,21 @@ export interface InboxMessage {
   unread: boolean;
   resolved: boolean;
   replyToId: string;
+  postUrl?: string;
   replies: Array<{
     id: string;
     sender: string;
     text: string;
     sentAt: string;
-    mode?: 'live' | 'sandbox';
+    mode?: 'live' | 'bridge' | 'sandbox';
   }>;
 }
 
 export interface ThreadsApiConfig {
+  connectionMode: 'bridge' | 'official';
+  bridgeUrl: string;
+  bridgeSecret: string;
+  bridgeConnected: boolean;
   appId: string;
   userId: string;
   username: string;

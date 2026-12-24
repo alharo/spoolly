@@ -51,6 +51,10 @@ function loadJson<T>(key: string, fallback: T): T {
 }
 
 const DEFAULT_API: ThreadsApiConfig = {
+  connectionMode: 'bridge',
+  bridgeUrl: 'http://localhost:8787',
+  bridgeSecret: '',
+  bridgeConnected: false,
   appId: '',
   userId: '',
   username: 'alharo.studio',
@@ -86,9 +90,10 @@ export function App() {
   const [inbox, setInbox] = useState<InboxMessage[]>(() =>
     loadJson(STORAGE_KEYS.inbox, INITIAL_INBOX)
   );
-  const [apiConfig, setApiConfig] = useState<ThreadsApiConfig>(() =>
-    loadJson(STORAGE_KEYS.api, DEFAULT_API)
-  );
+  const [apiConfig, setApiConfig] = useState<ThreadsApiConfig>(() => ({
+    ...DEFAULT_API,
+    ...loadJson<Partial<ThreadsApiConfig>>(STORAGE_KEYS.api, {}),
+  }));
   const [theme, setTheme] = useState<'system' | 'light' | 'dark'>(() => {
     const saved = localStorage.getItem(STORAGE_KEYS.theme);
     return saved === 'light' || saved === 'dark' ? saved : 'system';
@@ -347,7 +352,9 @@ export function App() {
   const pendingApprovals = threads.filter((t) => t.status === 'pending_approval').length;
   const unreadInbox = inbox.filter((m) => m.unread).length;
   const scheduledCount = threads.filter((t) => t.status === 'scheduled').length;
-  const isLiveConnected = Boolean(apiConfig.accessToken.trim());
+  const isBridgeLive = apiConfig.connectionMode === 'bridge' && apiConfig.bridgeConnected;
+  const isOfficialLive = apiConfig.connectionMode === 'official' && Boolean(apiConfig.accessToken.trim());
+  const isLiveConnected = isBridgeLive || isOfficialLive;
 
   const navItems: Array<{
     id: NavTab;
@@ -467,7 +474,11 @@ export function App() {
                 @{apiConfig.username || 'alharo.studio'}
               </div>
               <div style={{ fontSize: '0.7rem' }}>
-                {isLiveConnected ? 'Official Threads API Live' : 'Sandbox Mode (Siap Uji)'}
+                {isBridgeLive
+                  ? 'GitHub Bridge (threads-mcp)'
+                  : isOfficialLive
+                  ? 'Official Threads API Live'
+                  : 'Sandbox Mode (Siap Uji)'}
               </div>
             </div>
           </div>
@@ -627,7 +638,15 @@ export function App() {
                       : m
                   )
                 );
-                notify(`Balasan dikirim (${mode === 'live' ? 'Live Threads API' : 'Sandbox'}).`);
+                notify(
+                  `Balasan dikirim (${
+                    mode === 'bridge'
+                      ? 'GitHub Bridge'
+                      : mode === 'live'
+                      ? 'Live Threads API'
+                      : 'Sandbox'
+                  }).`
+                );
               }}
             />
           )}
@@ -663,8 +682,13 @@ export function App() {
               apiConfig={apiConfig}
               onSaveConfig={setApiConfig}
               onDisconnect={() => {
-                setApiConfig((prev) => ({ ...prev, accessToken: '', connectedAt: undefined }));
-                notify('Koneksi token Threads diputus. Kembali ke Sandbox Mode.');
+                setApiConfig((prev) => ({
+                  ...prev,
+                  accessToken: '',
+                  bridgeConnected: false,
+                  connectedAt: undefined,
+                }));
+                notify('Koneksi diputus. Kembali ke Sandbox Mode.');
               }}
               onNotify={notify}
             />

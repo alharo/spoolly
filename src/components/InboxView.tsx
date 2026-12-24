@@ -5,7 +5,7 @@ import type { InboxMessage, ThreadsApiConfig } from '../types';
 interface InboxViewProps {
   messages: InboxMessage[];
   apiConfig: ThreadsApiConfig;
-  onReplyMessage: (id: string, text: string, mode: 'live' | 'sandbox') => void;
+  onReplyMessage: (id: string, text: string, mode: 'live' | 'bridge' | 'sandbox') => void;
   onMarkResolved: (id: string) => void;
   onSelectMessage: (id: string) => void;
 }
@@ -33,21 +33,40 @@ export function InboxView({
   const handleSendReply = async () => {
     if (!active || !replyText.trim()) return;
     setSending(true);
-    let mode: 'live' | 'sandbox' = 'sandbox';
+    let mode: 'live' | 'bridge' | 'sandbox' = 'sandbox';
     try {
-      const res = await fetch('/api/threads/reply', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          accessToken: apiConfig.accessToken || undefined,
-          userId: apiConfig.userId || undefined,
-          replyToId: active.replyToId,
-          text: replyText.trim(),
-        }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        mode = data.mode === 'live' ? 'live' : 'sandbox';
+      if (apiConfig.connectionMode === 'bridge' && apiConfig.bridgeUrl.trim()) {
+        const cleanUrl = apiConfig.bridgeUrl.trim().replace(/\/+$/, '');
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (apiConfig.bridgeSecret?.trim()) {
+          headers.Authorization = `Bearer ${apiConfig.bridgeSecret.trim()}`;
+        }
+        const res = await fetch(`${cleanUrl}/reply`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            url: active.postUrl,
+            handle: active.authorHandle.replace(/^@/, ''),
+            code: active.replyToId,
+            text: replyText.trim(),
+          }),
+        });
+        if (res.ok) mode = 'bridge';
+      } else {
+        const res = await fetch('/api/threads/reply', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            accessToken: apiConfig.accessToken || undefined,
+            userId: apiConfig.userId || undefined,
+            replyToId: active.replyToId,
+            text: replyText.trim(),
+          }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          mode = data.mode === 'live' ? 'live' : 'sandbox';
+        }
       }
     } catch {
       // local fallback

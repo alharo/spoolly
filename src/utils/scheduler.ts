@@ -125,10 +125,85 @@ export const SAMPLE_CSV_TEMPLATE = `text,scheduled_at,topic_tag,auto_plug,platfo
 "3 pelajaran penting setelah 60 hari rutin menulis utas di Threads: konsistensi mengalahkan perfeksionisme.",2026-12-27T12:00:00,ThreadsIndonesia,"",threads|linkedin
 "Kenapa brand lokal mulai memindahkan budget edukasi produk ke Threads? Karena tingkat balasannya 3x lebih hangat.",2026-12-28T19:00:00,BisnisLokal,"Tulis 'STUDIO' di reply kalau mau lihat studi kasus lengkapnya.",threads|instagram`;
 
+function bridgeHeaders(secret?: string): Record<string, string> {
+  const h: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (secret?.trim()) h.Authorization = `Bearer ${secret.trim()}`;
+  return h;
+}
+
+export async function testBridgeConnection(
+  bridgeUrl: string,
+  bridgeSecret?: string
+): Promise<{ ok: boolean; handle?: string; name?: string; message: string }> {
+  const cleanUrl = bridgeUrl.trim().replace(/\/+$/, '');
+  if (!cleanUrl) return { ok: false, message: 'Bridge URL belum diisi.' };
+  try {
+    const res = await fetch(`${cleanUrl}/health`, {
+      method: 'GET',
+      headers: bridgeHeaders(bridgeSecret),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      return { ok: false, message: data.error || 'Bridge tidak merespons dengan benar.' };
+    }
+    const handle = data.profile?.handle || data.profile?.username || '';
+    const name = data.profile?.name || '';
+    return {
+      ok: true,
+      handle: String(handle).replace(/^@/, ''),
+      name: String(name),
+      message: handle
+        ? `Terhubung ke @bintangtimurlangit/threads-mcp sebagai @${String(handle).replace(/^@/, '')}!`
+        : 'Bridge aktif dan terhubung ke @bintangtimurlangit/threads-mcp!',
+    };
+  } catch {
+    return {
+      ok: false,
+      message:
+        'Tidak bisa menjangkau Bridge URL. Pastikan `npm run bridge` sudah berjalan di komputer/VPS Anda.',
+    };
+  }
+}
+
 export async function publishThreadToApi(
   thread: ScheduledThread,
   apiConfig: ThreadsApiConfig
-): Promise<{ mode: 'live' | 'sandbox'; rootPostId: string; message: string }> {
+): Promise<{ mode: 'live' | 'bridge' | 'sandbox'; rootPostId: string; message: string }> {
+  // Mode 1: GitHub MCP Bridge (@bintangtimurlangit/threads-mcp — tanpa Meta Developer Account)
+  if (apiConfig.connectionMode === 'bridge' && apiConfig.bridgeUrl.trim()) {
+    const cleanUrl = apiConfig.bridgeUrl.trim().replace(/\/+$/, '');
+    try {
+      const res = await fetch(`${cleanUrl}/publish`, {
+        method: 'POST',
+        headers: bridgeHeaders(apiConfig.bridgeSecret),
+        body: JSON.stringify({
+          posts: thread.chunks.map((c) => ({
+            text: c.text,
+            topicTag: c.topicTag,
+            media: c.media.map((m) => ({ type: m.type, url: m.url, altText: m.altText })),
+          })),
+          autoPlug: thread.autoPlug,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Bridge gagal mempublikasikan utas.');
+      return {
+        mode: 'bridge',
+        rootPostId: data.rootPostId || `mcp_${Date.now()}`,
+        message: data.message || 'Berhasil terbit via GitHub Threads MCP Bridge!',
+      };
+    } catch (err) {
+      return {
+        mode: 'sandbox',
+        rootPostId: `th_sim_${Date.now()}`,
+        message: `Bridge belum aktif (${
+          err instanceof Error ? err.message : 'offline'
+        }). Disimpan sebagai Sandbox — jalankan \`npm run bridge\` untuk publish nyata.`,
+      };
+    }
+  }
+
+  // Mode 2: Official Meta Threads Graph API v1.0
   try {
     const res = await fetch('/api/threads/publish', {
       method: 'POST',
@@ -152,11 +227,10 @@ export async function publishThreadToApi(
       message: data.message || 'Berhasil dipublikasikan.',
     };
   } catch {
-    // Graceful client-side fallback when running Vite dev without wrangler pages dev
     return {
       mode: 'sandbox',
       rootPostId: `th_local_${Date.now()}`,
-      message: 'Dipublikasikan (Local Sandbox Mode). Deploy ke Cloudflare Pages untuk endpoint live.',
+      message: 'Dipublikasikan (Sandbox Mode). Hubungkan GitHub Bridge atau Official API untuk publish nyata.',
     };
   }
 }

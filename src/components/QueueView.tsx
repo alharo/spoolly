@@ -148,8 +148,18 @@ export function QueueView({
                       </span>
                     )}
                     {item.status === 'published' && item.publishMode && (
-                      <span className={`chip ${item.publishMode === 'live' ? 'success' : 'warning'}`}>
-                        {item.publishMode === 'live' ? 'Live API' : 'Sandbox'}
+                      <span
+                        className={`chip ${
+                          item.publishMode === 'live' || item.publishMode === 'bridge'
+                            ? 'success'
+                            : 'warning'
+                        }`}
+                      >
+                        {item.publishMode === 'live'
+                          ? 'Live API'
+                          : item.publishMode === 'bridge'
+                          ? 'GitHub Bridge'
+                          : 'Sandbox'}
                       </span>
                     )}
                   </div>
